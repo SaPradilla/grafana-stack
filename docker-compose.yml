@@ -1,0 +1,112 @@
+name: grafana
+services:
+  grafana:
+    env_file:
+      - .env
+    image: grafana/grafana
+    container_name: grafana
+    restart: unless-stopped
+    ports:
+     - '3200:3000'
+    volumes:
+      - grafana_data:/var/lib/grafana
+    environment:
+    - GF_SERVER_DOMAIN=${GF_SERVER_DOMAIN}
+    - GF_SERVER_ROOT_URL=${GF_SERVER_ROOT_URL}
+    - GF_SERVER_SERVE_FROM_SUB_PATH=${GF_SERVER_SERVE_FROM_SUB_PATH}
+    - GF_LOG_LEVEL=${GF_LOG_LEVEL}
+    networks:
+      - monitoring
+
+  prometheus:
+    env_file:
+      - .env
+    image: prom/prometheus
+    container_name: prometheus
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+    ports:
+      - '9090:9090'
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=200d'
+      - '--web.console.libraries=/etc/prometheus/console_libraries'
+      - '--web.console.templates=/etc/prometheus/consoles'
+      - '--web.enable-lifecycle'
+    restart: unless-stopped
+    networks:
+      - monitoring
+
+  node-exporter:
+    image: prom/node-exporter:latest
+    container_name: node_exporter
+    pid: "host"
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    command:
+      - '--path.procfs=/host/proc'
+      - '--path.sysfs=/host/sys'
+      - '--path.rootfs=/rootfs'
+    ports:
+      - 9100
+    networks:
+      - monitoring
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor
+    privileged: true
+    container_name: cadvisor
+    restart: unless-stopped
+    ports:
+      - 8080
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:rw
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /cgroup/cpu:/cgroup/cpu
+      - /cgroup/cpuacct:/cgroup/cpuacct
+      - /cgroup/cpuset:/cgroup/cpuset
+      - /cgroup/memory:/cgroup/memory
+      - /cgroup/blkio:/cgroup/blkio
+    networks:
+      - monitoring
+      
+  loki:
+    env_file:
+    - .env
+    image: grafana/loki:2.9.0
+    container_name: loki
+    ports:
+      - "3100:3100"
+    command: -config.file=/etc/loki/local-config.yaml
+    networks:
+      - monitoring
+
+  promtail:
+    env_file:
+    - .env
+    image: grafana/promtail:2.9.0
+    container_name: promtail
+    volumes:
+      - /var/log:/var/log
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - ${BACKEND_PATH_LOGS}:/var/log/laravel/production:ro
+      - ./promtail/promtail-config.yml:/etc/promtail/promtail-config.yml:ro
+    command: -config.file=/etc/promtail/promtail-config.yml
+    networks:
+      - monitoring
+    depends_on:
+      - loki
+
+volumes:
+  grafana_data:
+  
+networks:
+  monitoring:
+    driver: bridge
+
